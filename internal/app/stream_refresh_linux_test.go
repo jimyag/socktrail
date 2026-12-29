@@ -60,6 +60,50 @@ func TestStreamRefreshFilteringAndFullResync(t *testing.T) {
 	}
 }
 
+// When every refresh is due in full, as with the default --refresh, the sink
+// keeps no fingerprints and still publishes changes and refreshes.
+func TestStreamRefreshInterval(t *testing.T) {
+	for interval, deduplicates := range map[time.Duration]bool{
+		time.Second:                   true,
+		streamFullRefreshInterval - 1: true,
+		streamFullRefreshInterval:     false,
+		2 * streamFullRefreshInterval: false,
+	} {
+		t.Run(interval.String(), func(t *testing.T) {
+			hub := newStreamHub(nil)
+			reader, writer := io.Pipe()
+			defer func() { _ = reader.Close() }()
+			client := newStreamClient(writer)
+			defer client.close()
+			hub.clients[client] = struct{}{}
+			sink, err := newStreamSink("msgpack", nil, hub, allStreamFrameKinds())
+			if err != nil {
+				t.Fatal(err)
+			}
+			sink.setRefreshInterval(interval)
+			if got := sink.sentFlow != nil; got != deduplicates {
+				t.Fatalf("keeps fingerprints = %v, want %v", got, deduplicates)
+			}
+			sink.beginBatch()
+			row := testFlowRow()
+			if err := sink.flow(row); err != nil {
+				t.Fatal(err)
+			}
+			firstSize := len(sink.batch)
+			if firstSize == 0 {
+				t.Fatal("change was not published")
+			}
+			if err := sink.refreshFlow(row); err != nil {
+				t.Fatal(err)
+			}
+			if got := len(sink.batch) == firstSize; got != deduplicates {
+				t.Fatalf("unchanged refresh skipped = %v, want %v", got, deduplicates)
+			}
+			sink.forgetFlow(row.ID)
+		})
+	}
+}
+
 func TestStreamRefreshWithoutSubscribers(t *testing.T) {
 	sink, err := newStreamSink("msgpack", nil, newStreamHub(nil), allStreamFrameKinds())
 	if err != nil {

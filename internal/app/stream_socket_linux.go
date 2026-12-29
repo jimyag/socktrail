@@ -314,6 +314,7 @@ type streamSink struct {
 	batching bool
 	// sentFlow stores content fingerprints, not rows with shared mutable maps.
 	// Unchanged refreshes can then skip serialization as well as socket writes.
+	// It is nil when no refresh can be skipped, and then no row is hashed.
 	sentFlow map[uint64]streamFlowFingerprint
 }
 
@@ -337,6 +338,15 @@ func newStreamSink(format string, writer io.Writer, hub *streamHub, kinds stream
 		sink.sentFlow = make(map[uint64]streamFlowFingerprint)
 	}
 	return sink, nil
+}
+
+// setRefreshInterval tells the sink how often each row is refreshed. At the
+// full refresh interval or above, which includes the --refresh default, every
+// refresh is due in full, so fingerprints would cost a hash and skip nothing.
+func (s *streamSink) setRefreshInterval(interval time.Duration) {
+	if interval >= streamFullRefreshInterval {
+		s.sentFlow = nil
+	}
 }
 
 // flowContentHash folds the content of a row into a fingerprint, without
@@ -595,6 +605,9 @@ func (s *streamSink) flow(row jsonFlow) error {
 	if !s.hub.active() || !s.kinds.flow {
 		return nil
 	}
+	if s.sentFlow == nil {
+		return s.writeFrame(streamFrame{Kind: streamKindFlow, Flow: &row})
+	}
 	hash := flowContentHash(&row)
 	if err := s.writeFrame(streamFrame{Kind: streamKindFlow, Flow: &row}); err != nil {
 		return err
@@ -612,12 +625,15 @@ func (s *streamSink) refreshFlow(row jsonFlow) error {
 	if !s.hub.active() || !s.kinds.flow {
 		return nil
 	}
+	row.Changes = []string{"refresh"}
+	if s.sentFlow == nil {
+		return s.writeFrame(streamFrame{Kind: streamKindFlow, Flow: &row})
+	}
 	hash := flowContentHash(&row)
 	now := time.Now()
 	if seen, ok := s.sentFlow[row.ID]; ok && seen.hash == hash && now.Sub(seen.at) < streamFullRefreshInterval {
 		return nil
 	}
-	row.Changes = []string{"refresh"}
 	if err := s.writeFrame(streamFrame{Kind: streamKindFlow, Flow: &row}); err != nil {
 		return err
 	}

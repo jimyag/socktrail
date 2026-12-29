@@ -378,6 +378,30 @@ func TestFlowContentHashIgnoresMapIterationOrder(t *testing.T) {
 	}
 }
 
+// closeAndReadFrames returns every frame the hub sent on conn. It closes the hub
+// once the queued bytes are written, so the end of the stream is an EOF and not
+// a read that has to time out.
+func closeAndReadFrames(t *testing.T, hub *streamHub, conn net.Conn) []streamFrame {
+	t.Helper()
+	for client := range hub.clients {
+		waitFor(t, "the queued frames to be written", func() bool { return client.queuedBytes.Load() == 0 })
+	}
+	hub.close()
+	_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+	decoder := msgpack.NewDecoder(conn)
+	decoder.SetCustomStructTag("json")
+	var frames []streamFrame
+	for {
+		var frame streamFrame
+		if err := decoder.Decode(&frame); errors.Is(err, io.EOF) {
+			return frames
+		} else if err != nil {
+			t.Fatalf("decode frame %d: %v", len(frames), err)
+		}
+		frames = append(frames, frame)
+	}
+}
+
 // A refresh repeating the last row must not reach the socket, and the same row
 // must go out again once a field changes.
 func TestStreamRefreshFlowDropsUnchangedRows(t *testing.T) {
@@ -424,17 +448,7 @@ func TestStreamRefreshFlowDropsUnchangedRows(t *testing.T) {
 	}
 	sink.flushBatch()
 
-	_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
-	decoder := msgpack.NewDecoder(conn)
-	decoder.SetCustomStructTag("json")
-	var frames []streamFrame
-	for {
-		var frame streamFrame
-		if err := decoder.Decode(&frame); err != nil {
-			break
-		}
-		frames = append(frames, frame)
-	}
+	frames := closeAndReadFrames(t, hub, conn)
 	if len(frames) != 3 {
 		t.Fatalf("received %d frames, want 3 (first flow, counter change, name change): %+v", len(frames), frames)
 	}
@@ -529,17 +543,7 @@ func TestStreamRefreshFlowRepublishesAfterForget(t *testing.T) {
 	}
 	sink.flushBatch()
 
-	_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
-	decoder := msgpack.NewDecoder(conn)
-	decoder.SetCustomStructTag("json")
-	var frames []streamFrame
-	for {
-		var frame streamFrame
-		if err := decoder.Decode(&frame); err != nil {
-			break
-		}
-		frames = append(frames, frame)
-	}
+	frames := closeAndReadFrames(t, hub, conn)
 	if len(frames) != 2 {
 		t.Fatalf("received %d frames, want 2 (before and after forget): %+v", len(frames), frames)
 	}
