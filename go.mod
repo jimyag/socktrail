@@ -8,7 +8,7 @@ require (
 	github.com/charmbracelet/x/ansi v0.12.4
 	github.com/cilium/ebpf v0.22.0
 	github.com/jimmicro/version v1.1.0
-	github.com/oschwald/geoip2-golang/v2 v2.5.0
+	github.com/oschwald/geoip2-golang/v2 v2.6.1
 	github.com/tinylib/msgp v1.6.5
 	github.com/vmihailenco/msgpack/v5 v5.4.1
 	golang.org/x/net v0.65.0
@@ -21,7 +21,7 @@ require (
 	github.com/clipperhouse/uax29/v2 v2.7.0 // indirect
 	github.com/lucasb-eyer/go-colorful v1.5.0 // indirect
 	github.com/mattn/go-runewidth v0.0.34 // indirect
-	github.com/oschwald/maxminddb-golang/v2 v2.8.0 // indirect
+	github.com/oschwald/maxminddb-golang/v2 v2.10.1 // indirect
 	github.com/philhofer/fwd v1.2.0 // indirect
 	github.com/vmihailenco/tagparser/v2 v2.0.0 // indirect
 )
