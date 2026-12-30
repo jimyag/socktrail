@@ -1205,7 +1205,7 @@ func Run() (runErr error) {
 	dohList := flag.String("doh-list", "", "additional comma-separated DoH service names for encrypted DNS labeling")
 	downloadGeo := flag.Bool("download-geoip-db", false, "download the current DB-IP Lite country and ASN databases, then exit")
 	output := flag.String("output", "text", "output format: text or json snapshots with --duration, or a live stream: ndjson or msgpack")
-	refresh := flag.Duration("refresh", time.Minute, "repeat unchanged active flows at this interval in streamed output")
+	refresh := flag.Duration("refresh", time.Minute, "repeat active flows at this interval in streamed output; below 1m, --socket skips a flow whose content is unchanged since it was sent less than 1m ago")
 	logFile := flag.String("log-file", "", "write connection changes to a 0600 NDJSON file while the interactive screen runs")
 	socketPath := flag.String("socket", "", "serve the stream on this Unix domain socket instead of standard output; needs --output ndjson or msgpack")
 	socketMode := flag.String("socket-mode", "0600", "permission bits for the socket file, octal; a consumer running as another user needs 0660 and a shared group")
@@ -1602,6 +1602,7 @@ func Run() (runErr error) {
 		if err != nil {
 			return err
 		}
+		stream.setRefreshInterval(*refresh)
 	} else if *logFile != "" {
 		writer, err := openChangeLog(*logFile)
 		if err != nil {

@@ -367,10 +367,12 @@ sudo systemctl edit socktrail.service
 | 帧 | 何时发 | 内容 |
 | --- | --- | --- |
 | `hello` | 连接后第 1 帧 | 格式版本、采集接口、进程过滤条件、各探针状态和采集起始时间 |
-| `flow` | 全量快照与之后的每条变化 | 包着一个 `jsonFlow`，字段与 JSON 快照的 `flows[]` 相同 |
+| `flow` | 全量快照、之后的每条变化与定期刷新 | 包着一个 `jsonFlow`，字段与 JSON 快照的 `flows[]` 相同 |
 | `stats` | 握手时一次，之后每 `--refresh` | 按进程的 socket I/O 汇总和缺口计数 |
 
 新客户端依次收到 `hello`、当前视图中每条连接的 `flow` 帧（每条带 `changes: ["snapshot"]`，刚结束的连接带 `end`）、一份 `stats`，之后才是增量。快照与增量按同一组 `--filter` 和进程条件选择连接。`flow` 帧里的计数都是**累计值**，不是增量，消费方按 `id` 覆盖，不要求和。
+
+进行中的连接每隔 `--refresh` 检查一次是否重发。通过 socket 订阅时，内容与上次发送相同且距上次发送不到 1 分钟的连接会被跳过，所以 `--refresh` 小于 1 分钟时，空闲连接的 `flow` 帧间隔会比 `--refresh` 长，但不超过 1 分钟加一个 `--refresh` 周期。不要因为几个刷新周期没有收到某条连接就当它已结束，应以带 `end` 的帧为准。变化事件不会被跳过；标准输出和 `--log-file` 每次刷新都照常输出。
 
 `stats` 的 `process_io` 是不受 `--limit` 截断的完整进程列表，字段与 JSON 快照的 `processes[]` 相同。它的 `rx_bytes`/`tx_bytes` 是 `sendmsg`/`recvmsg` 的应用字节数，与连接的 IP 报文字节是两种口径，不能相加。也不能用 `flow` 帧的 `io[]` 求和代替：没有匹配到任何流的字节不在 `io[]` 里，`io_unmatched_bytes` 就是这个差额，输出进程流量时要一并说明。
 
